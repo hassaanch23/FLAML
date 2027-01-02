@@ -384,7 +384,7 @@ class BlendSearch(Searcher):
             config, self._ls.init_config, self._points_to_evaluate = self._copy_space(
                 self._gs, config, self._ls.init_config, self._points_to_evaluate
             )
-            self._ls.best_config = flatten_dict(self._ls.init_config)
+            self._ls.best_config = flatten_dict(self._ls.init_config, keep_empty=True)
         metric_changed = mode_changed = False
         if metric and self._metric != metric:
             metric_changed = True
@@ -602,12 +602,26 @@ class BlendSearch(Searcher):
         )
         return FLOW2._valid_objective(objective)
 
-    @staticmethod
-    def _result_config(result):
+    @classmethod
+    def _result_config(cls, result, space=None):
+        """The config of a result. Ray flattens it, which drops the empty dicts of ``space``."""
         config = result.get("config")
-        return (
-            config.copy() if config else {key[7:]: value for key, value in result.items() if key.startswith("config/")}
-        )
+        if config:
+            return config.copy()
+        config = {key[7:]: value for key, value in result.items() if key.startswith("config/")}
+        if space:
+            cls._add_empty_dicts(config, space)
+        return config
+
+    @classmethod
+    def _add_empty_dicts(cls, config, space, prefix=""):
+        """Add each dict of ``space`` without any parameter in the flattened ``config`` as an empty dict."""
+        for key, domain in space.items():
+            if isinstance(domain, dict):
+                name = prefix + key
+                cls._add_empty_dicts(config, domain, name + "/")
+                if name not in config and not any(param.startswith(name + "/") for param in config):
+                    config[name] = {}
 
     def _best_candidate(self, candidates):
         eligible = [(key, result) for key, result in candidates if self._valid_result(result)]
@@ -700,10 +714,14 @@ class BlendSearch(Searcher):
             self._search_thread_pool[thread_id].on_trial_complete(trial_id, result, error)
             del self._trial_proposed_by[trial_id]
         if result:
-            config = self._result_config(result)
+            config = self._result_config(result, self._subspace.get(trial_id))
             if self._allow_empty_config and not config:
                 return
-            signature = self._ls.config_signature(config, self._subspace.get(trial_id, {}))
+            if result.get("config") or reserved_signature is None:
+                signature = self._ls.config_signature(config, self._subspace.get(trial_id, {}))
+            else:
+                # the config of a flattened result can still lack an empty dict, like {} of choice([{}, "default"])
+                signature = reserved_signature
             if not error:  # add to result cache
                 self._cost_used += result.get(self.cost_attr, 0)
                 self._result[signature] = result
@@ -910,7 +928,7 @@ class BlendSearch(Searcher):
         if best_trial_id is not None:
             # create a new thread
             result = self._candidate_start_points[best_trial_id]
-            config = self._result_config(result)
+            config = self._result_config(result, self._subspace.get(best_trial_id))
             self._started_from_given = True
             del self._candidate_start_points[best_trial_id]
             self._create_thread(config, result, self._subspace.get(best_trial_id, self._ls.space))
@@ -1217,7 +1235,7 @@ class BlendSearch(Searcher):
                     ub = upper[key]
                 else:
                     nestedspace = None
-                if nestedspace:
+                if nestedspace is not None:
                     valid = self._valid(value, domain, nestedspace, lb, ub)
                     if not valid:
                         return False
@@ -1425,7 +1443,8 @@ class CFO(BlendSearchTuner):
         super().on_trial_complete(trial_id, result, error)
         if self._candidate_start_points and trial_id in self._candidate_start_points:
             # the trial is a candidate start point, unless it is empty: a local search needs the values
-            if error or not self._valid_result(result) or not self._result_config(result):
+            space = self._subspace.get(trial_id)
+            if error or not self._valid_result(result) or not self._result_config(result, space):
                 del self._candidate_start_points[trial_id]
                 self._subspace.pop(trial_id, None)
             else:

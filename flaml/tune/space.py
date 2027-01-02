@@ -59,6 +59,9 @@ def define_by_run_func(trial, space: Dict, path: str = "") -> Optional[Dict[str,
     Returns:
         A dict with constant values.
     """
+    if path and not space:
+        # An empty branch has no parameters to suggest, so it needs its own entry.
+        return {path: {}}
     config = {}
     for key, domain in space.items():
         if path:
@@ -265,7 +268,7 @@ def add_cost_to_space(space: Dict, low_cost_point: Dict, choice_cost: Dict):
                 low_cost = low_cost_point.get(key, {})
                 choice_cost_list = choice_cost.get(key, {})
                 const = add_cost_to_space(domain, low_cost, choice_cost_list)
-                if const:
+                if const or not domain:
                     config[key] = const
             else:
                 config[key] = domain
@@ -507,7 +510,10 @@ def equal(config, const) -> bool:
         return True
     if not isinstance(config, Dict) or not isinstance(const, Dict):
         return False
-    return all(equal(config[key], value) for key, value in const.items())
+    # A dict that is missing in config is the same as an empty one.
+    return all(
+        equal(config.get(key, {}) if isinstance(value, dict) else config[key], value) for key, value in const.items()
+    )
 
 
 def indexof(domain: Dict, config: Dict) -> int:

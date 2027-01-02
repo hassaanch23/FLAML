@@ -18,11 +18,9 @@ try:
         from ray.tune.suggest import Searcher
     else:
         from ray.tune.search import Searcher, sample
-    from ray.tune.utils.util import flatten_dict, unflatten_dict
 except (ImportError, AssertionError):
     from flaml.tune import sample
 
-    from ..trial import flatten_dict, unflatten_dict
     from .suggestion import Searcher
 from flaml.config import SAMPLE_MULTIPLY_FACTOR
 
@@ -40,6 +38,7 @@ from ..space import (
     is_constant,
     normalize,
 )
+from ..trial import flatten_dict, unflatten_dict
 
 logger = logging.getLogger(__name__)
 
@@ -138,12 +137,12 @@ class FLOW2(Searcher):
         elif mode == "min":
             self.metric_op = 1.0
         self.space = space or {}
-        self._space = flatten_dict(self.space, prevent_delimiter=True)
+        self._space = flatten_dict(self.space, prevent_delimiter=True, keep_empty=True)
         self._random = np.random.RandomState(seed)
         self.rs_random = sample._BackwardsCompatibleNumpyRng(seed + 19823)
         self.seed = seed
         self.init_config = init_config
-        self.best_config = flatten_dict(init_config)
+        self.best_config = flatten_dict(init_config, keep_empty=True)
         self.resource_attr = resource_attr
         self.min_resource = min_resource
         self.lexico_objectives = _with_lexico_defaults(lexico_objectives)
@@ -395,7 +394,7 @@ class FLOW2(Searcher):
                 self.metric_op = 1.0
         if config:
             self.space = config
-            self._space = flatten_dict(self.space)
+            self._space = flatten_dict(self.space, keep_empty=True)
             self._init_search()
         return True
 
@@ -761,8 +760,8 @@ class FLOW2(Searcher):
 
     def config_signature(self, config, space: Dict = None) -> tuple:
         """Return the signature tuple of a config."""
-        config = flatten_dict(config)
-        space = flatten_dict(space) if space else self._space
+        config = flatten_dict(config, keep_empty=True)
+        space = flatten_dict(space, keep_empty=True) if space else self._space
         value_list = []
         # self._space_keys doesn't contain keys with const values,
         # e.g., "eval_metric": ["logloss", "error"].

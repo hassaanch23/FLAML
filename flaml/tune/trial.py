@@ -55,7 +55,8 @@ def _copy_result(value, memo=None):
     return memo[identity]
 
 
-def flatten_dict(dt, delimiter="/", prevent_delimiter=False):
+def flatten_dict(dt, delimiter="/", prevent_delimiter=False, keep_empty=False):
+    """Flatten dict. ``keep_empty`` keeps nested empty dicts as values instead of dropping them."""
     dt = dt.copy()
     if prevent_delimiter and any(delimiter in key for key in dt):
         # Raise if delimiter is any of the keys
@@ -63,11 +64,15 @@ def flatten_dict(dt, delimiter="/", prevent_delimiter=False):
             "Found delimiter `{}` in key when trying to flatten array."
             "Please avoid using the delimiter in your specification."
         )
-    while any(isinstance(v, dict) for v in dt.values()):
+
+    def is_nested(value):
+        return isinstance(value, dict) and (bool(value) or not keep_empty)
+
+    while any(is_nested(v) for v in dt.values()):
         remove = []
         add = {}
         for key, value in dt.items():
-            if isinstance(value, dict):
+            if is_nested(value):
                 for subkey, v in value.items():
                     if prevent_delimiter and delimiter in subkey:
                         # Raise  if delimiter is in any of the subkeys
@@ -93,7 +98,8 @@ def unflatten_dict(dt, delimiter="/"):
         item = out
         for k in path[:-1]:
             item = item.setdefault(k, dict_type())
-        item[path[-1]] = val
+        # a copy, as an objective can add to the empty dicts that flatten_dict keeps
+        item[path[-1]] = dict_type() if isinstance(val, dict) and not val else val
     return out
 
 
