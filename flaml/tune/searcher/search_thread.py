@@ -44,7 +44,9 @@ def _recursive_dict_update(target: Dict, source: Dict) -> None:
         {'params': {'eta': 0.1, 'max_depth': 3, 'verbosity': 0}}
     """
     for key, value in source.items():
-        if isinstance(value, dict) and key in target and isinstance(target[key], dict):
+        if isinstance(value, dict):
+            if not isinstance(target.get(key), dict):
+                target[key] = {}  # a new dictionary, which target doesn't share with source
             _recursive_dict_update(target[key], value)
         else:
             target[key] = value

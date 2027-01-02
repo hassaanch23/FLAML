@@ -130,6 +130,21 @@ def test_empty_start_point_in_flattened_results():
     assert configs(flatten_dict) == configs(dict)
 
 
+@pytest.mark.parametrize("model", [{}, {"k": 1, "options": {}}])
+def test_blendsearch_trials_do_not_share_a_dict(model):
+    models = []
+
+    def evaluate(config):
+        models.append(config["model"])
+        return {"loss": (config["x"] - 0.3) ** 2}
+
+    space = {"model": model, "x": tune.uniform(0, 1)}
+    tune.run(evaluate, space, search_alg=BlendSearch(seed=1), metric="loss", mode="min", num_samples=40, verbose=0)
+
+    assert models == [model] * 40
+    assert len({id(model) for model in models}) == 40
+
+
 def test_objective_adds_to_the_empty_dict():
     """The trials must not share one empty dict."""
     models = []
